@@ -1,0 +1,9 @@
+'use strict';
+(() => {
+ let connection, revision=0;
+ const initial=()=>({version:1,entries:[],notes:{},categories:['工作','学习','职业发展','运动健康','日常生活','休闲娱乐','社交','旅行探索','灵感创意','其他'],theme:'light',name:'',onboardingCompleted:false});
+ function open(){return connection??=new Promise((resolve,reject)=>{const r=indexedDB.open('daytrace-pwa',1);r.onupgradeneeded=()=>r.result.createObjectStore('archive');r.onsuccess=()=>{r.result.onversionchange=()=>{r.result.close();location.reload()};resolve(r.result)};r.onerror=()=>reject(r.error);r.onblocked=()=>reject(new Error('请关闭其他 DayTrace 页面后重试'))})}
+ async function read(){const db=await open();return new Promise((resolve,reject)=>{const tx=db.transaction('archive','readonly'),r=tx.objectStore('archive').get('current');r.onsuccess=()=>{revision=r.result?.revision||0;resolve(r.result?.data||initial())};r.onerror=()=>reject(r.error)})}
+ async function write(data){const db=await open();return new Promise((resolve,reject)=>{const tx=db.transaction('archive','readwrite'),s=tx.objectStore('archive'),r=s.get('current');let conflict=false,next=revision+1;r.onsuccess=()=>{if((r.result?.revision||0)!==revision){conflict=true;tx.abort();return}if(r.result)s.put(r.result,'previous');s.put({revision:next,data},'current')};tx.oncomplete=()=>{revision=next;resolve()};tx.onabort=()=>reject(new Error(conflict?'其他窗口已经修改记录，请先导出当前备份，再刷新页面':'本地保存失败：'+(tx.error?.message||'存储空间不足')));tx.onerror=()=>{}})}
+ window.daytraceLocal={async request(_url,opts={}){try{if(opts.method==='POST'){const data=JSON.parse(opts.body);if(data.version!==1||!Array.isArray(data.entries)||!Array.isArray(data.categories)||!data.notes)throw new Error('数据格式不正确');await write(data);return new Response('OK')}return new Response(JSON.stringify(await read()),{headers:{'Content-Type':'application/json'}})}catch(e){return new Response(String(e.message),{status:409})}}};
+})();
